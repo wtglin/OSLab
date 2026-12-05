@@ -198,9 +198,6 @@ get_pid(void)
 
 
 
-
-
-
 // forkret -- the first kernel entry point of a new thread/process
 // NOTE: the addr of forkret is setted in copy_thread function
 //       after switch_to, the current proc will execute here.
@@ -606,13 +603,19 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
 {
     if (nr_process >= MAX_PROCESS)
         return -E_NO_FREE_PROC;
+
+    // 分配并初始化进程控制块
     struct proc_struct *proc = alloc_proc();
     if (proc == NULL)
         return -E_NO_MEM;
     proc->parent = current;
+
+    // 分配并初始化内核栈
     int ret = setup_kstack(proc);
     if (ret != 0)
         goto free_proc;
+    
+    // 根据clone_flags决定是复制还是共享内存管理系统
     ret = copy_mm(clone_flags, proc);
     if (ret != 0)
         goto free_stack;
@@ -783,12 +786,16 @@ static int
 init_main(void *arg)
 {
     size_t initial_refs = managed_page_refs();
+
+    // 创建一个内核线程。该线程运行 user_main()，装入并启动用户程序。
     int pid = kernel_thread(user_main, NULL, 0);
     if (pid < 0)
         panic("init_main: failed to create user thread (%d).\n", pid);
     int ret;
+
     while ((ret = do_wait(0, NULL)) == 0)
         continue;
+    
     assert(ret == -E_BAD_PROC && current == initproc && initproc->cptr == NULL);
     assert(idleproc->cptr == initproc && initproc->parent == idleproc);
     assert(initproc->optr == NULL && initproc->yptr == NULL && nr_process == 2);
