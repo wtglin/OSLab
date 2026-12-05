@@ -39,26 +39,27 @@ struct context
 
 extern list_entry_t proc_list;
 
+// 进程控制块（PCB）
 struct proc_struct
 {
-    enum proc_state state;                  // Process state
-    int pid;                                // Process ID
-    int runs;                               // the running times of Proces
-    uintptr_t kstack;                       // Process kernel stack
-    volatile bool need_resched;             // bool value: need to be rescheduled to release CPU?
-    struct proc_struct *parent;             // the parent process
-    struct mm_struct *mm;                   // Process's memory management field
-    struct context context;                 // Switch here to run process
-    struct trapframe *tf;                   // Trap frame for current interrupt
-    uintptr_t pgdir;                        // the base addr of Page Directroy Table(PDT)
-    uint32_t flags;                         // Process flag
+    enum proc_state state;                  // Process state 进程状态
+    int pid;                                // Process ID 进程 ID
+    int runs;                               // the running times of Proces 该进程被运行的次数
+    uintptr_t kstack;                       // Process kernel stack 进程内核栈
+    volatile bool need_resched;             // bool value: need to be rescheduled to release CPU? 是否需要重新调度以释放 CPU
+    struct proc_struct *parent;             // the parent process 父进程
+    struct mm_struct *mm;                   // Process's memory management field 进程的内存管理字段：记录页表、虚拟内存区域等信息
+    struct context context;                 // Switch here to run process 进程切换时需要恢复的 CPU 寄存器现场，调度器切换进程时用
+    struct trapframe *tf;                   // Trap frame for current interrupt 中断帧
+    uintptr_t pgdir;                        // the base addr of Page Directroy Table(PDT) 页目录表基地址
+    uint32_t flags;                         // Process flag 
     char name[PROC_NAME_LEN + 1];           // Process name
     list_entry_t list_link;                 // Process link list
     list_entry_t hash_link;                 // Process hash list
-    int exit_code;                          // exit code (be sent to parent proc)
-    uint32_t wait_state;                    // waiting state
-    struct proc_struct *cptr, *yptr, *optr; // relations between processes
-};
+    int exit_code;                          // exit code (be sent to parent proc) 退出码，供父进程读取
+    uint32_t wait_state;                    // waiting state 等待状态，如等待子进程退出
+    struct proc_struct *cptr, *yptr, *optr; // relations between processes 进程之间的关系：cptr 指向子进程，yptr/optr 指向年轻/年长兄弟进程
+}; 
 
 #define PF_EXITING 0x00000001 // getting shutdown
 
