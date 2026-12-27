@@ -1154,9 +1154,75 @@ ucore 没有文件系统，用户程序不是运行时从磁盘 `open` 读取，
 
 与常见系统对比：Linux 的 ELF 在文件系统上，`execve` 通过 VFS 打开文件、读 ELF 头、按需缺页装入；ucore 把用户 ELF 直接编进内核镜像，省去文件系统和按需装入，因此 `KERNEL_EXECVE` 的 `binary` 指针直接指向镜像内的只读数据。COW 只发生在 `fork` 复制已有用户页时，与“程序如何进入内存”是两条独立路径。
 
-### 4.6 分支任务：[gdb 调试系统调用以及返回]
+## 五、测试与验证
 
-**负责人：** [2413115-刘卓明]
+### 5.1 make qemu 和 make grade
+
+`make qemu` 用于观察正常启动和用户程序运行；`make grade` 将模块一至模块四的测试用例放在同一轮评分中执行。
+
+**make qemu。** 正常启动后，init 创建 PID 2 的 `exit` 用户进程，关键输出：
+
+```text
+kernel_execve: pid = 2, name = "exit".
+I am the parent. Forking the child...
+I am parent, fork a child pid 3
+I am the parent, waiting now..
+I am the child.
+waitpid 3 ok.
+exit pass.
+all user-mode processes have quit.
+init check memory pass.
+```
+
+![普通 make qemu 运行结果](./images/make_qemu.png)
+
+**make grade。** 模块一至模块四的用例如下：
+
+| 模块 | 用例 | 覆盖点 | 结果 |
+|---|---|---|---|
+| 模块一 | `test_lab5_syscall` | `ecall` 入口、`epc += 4`、`getpid` 返回值、非法系统调用号 | `[Test Syscall] PASS` |
+| 模块二 | `hello`、`exit`、`badarg` | ELF 装载、首次进入用户态、`fork/wait/exit`、非法 PID 与只读退出码地址 | `check result: OK`、`check output: OK` |
+| 模块三 | `exit`、`forktest` | 地址空间复制、32 次 fork/wait、重复 wait 失败 | `check result: OK` |
+| 模块四 | `spin` | 时钟抢占、`kill`、退出与回收 | `check result: OK` |
+
+`make grade` 最终输出：
+
+```text
+Total Score: 130/130
+```
+
+![make grade 评分结果](./images/make_grade.png)
+
+模块一的直接测试会构造全零 Trap 帧，设置 `cause=CAUSE_USER_ECALL`、`epc=0x1000`、`a0=SYS_getpid`，调用 `exception_handler` 后断言 `epc==0x1004` 且 `a0==current->pid`；再令 `a0=0`，断言返回 `-E_INVAL`。
+
+### 5.2 COW 测试
+
+```bash
+make build-cowtest
+qemu-system-riscv64 -machine virt -nographic -bios default \
+  -device loader,file=bin/ucore.img,addr=0x80200000
+```
+
+关键输出：
+
+```text
+check_cow() succeeded!
+COWTEST T1 data isolation OK
+COWTEST T2 parent-write isolation OK
+COWTEST T3 three-way isolation OK
+COWTEST T4 stack isolation OK
+COWTEST T5 multi-page isolation OK
+COWTEST T6 read-only protection OK
+COWTEST T7 fork/exit cycles OK
+COWTEST PASS
+init check memory pass.
+```
+
+![COW 测试结果](./images/check_cow.png)
+
+### 5.3 GDB 调试系统调用以及返回
+
+**负责人：** 2413115-刘卓明
 
 与lab2相同，本次使用双重gdb方案
 - GDB会话1：使用普通的gdb命令，附加到QEMU进程本身，用于调试QEMU的源码
@@ -1176,7 +1242,7 @@ make debug
 pgrep -f qemu-system-riscv64
 sudo gdb
 (gdb) attach <刚才查到的PID>
-(gdb) handle SIGPIPE nostop noprint //遇到 SIGPIPE 仍按正常程序方式传递信号
+(gdb) handle SIGPIPE nostop noprint #遇到 SIGPIPE 仍按正常程序方式传递信号
 (gdb) c
 ```
 
@@ -1223,7 +1289,7 @@ set remotetimeout unlimited
 ![gdb调试1](./images/gdb调试1.png)
 
 
-1. **终端2：观察qemu处理ecall的过程**
+4. **终端2：观察qemu处理ecall的过程**
 
 此时切到终端2，按 `Ctrl+C` 暂停 QEMU，在 `riscv_cpu_do_interrupt()` 设置条件断点。`cs->exception_index == 8` 用来筛选本次要观察的 `ecall` 路径。设置好后用 `c` 恢复 QEMU，准备让 ucore 执行这条指令。
 
@@ -1235,7 +1301,7 @@ Breakpoint 1 at 0x6454c2287402: file /mnt/d/WSL/OS/RISCV/qemu-4.1.1/target/riscv
 
 回到终端3执行一次 `si`。这条 `ecall` 触发异常，QEMU 进入异常处理函数。转回终端2，先在 `target/riscv/cpu_helper.c:555` 查看ecall处理写入前的值，再用 `advance cpu_helper.c:590` 跑完 S 态异常处理分支，查看同一组寄存器。
 
-![gdb调试2](./images/gdb调试1.png)
+![gdb调试2](./images/gdb调试2.png)
 
 ```
 (gdb)advance cpu_helper.c:555
@@ -1283,7 +1349,7 @@ $16 = 0x1
 
 ![gdb调试3](./images/gdb调试3.png)
 
-1. **终端3：打断点sret**
+5. **终端3：打断点sret**
 
 回到终端3，在 `kern/trap/trapentry.S:145` 打断点，再用 `c` 让 ucore 处理完系统调用。停下后用 `x/i $pc` 确认当前指令是 `sret`。此时 `RESTORE_ALL` 已经恢复现场，接下来可以观察 QEMU 怎样返回用户态。
 
@@ -1294,7 +1360,6 @@ Breakpoint 2 at 0xffffffffc0200e36: file kern/trap/trapentry.S, line 145.
 (gdb) x/i $pc
 => 0xffffffffc0200e36 <__trapret+86>:   sret
 ```
-![gdb调试3](./images/gdb调试3.png)
 
 6. **终端2：观察qemu处理sret的过程**
 
@@ -1345,7 +1410,7 @@ $26 = 0x0
 $1 = 0x800108
 ```
 
-终端3的结果是 `0x800108`，比 `ecall` 的下一指令 pc 地址。
+终端3的结果是 `0x800108`，正是 `ecall` 下一条指令的 pc 地址。
 
 ![gdb调试5](./images/gdb调试5.png)
 
@@ -1383,62 +1448,12 @@ helper_sret()
 
 ---
 
-
-## 五、测试与验证
-
-### 5.1 模块一测试
-
-`tools/test_lab5.c` 的 `test_lab5_syscall` 会：
-
-1. 保存旧 `current->tf`，构造全零 Trap 帧；
-2. 设置 `cause=CAUSE_USER_ECALL`、`epc=0x1000`、`a0=SYS_getpid`；
-3. 调用 `exception_handler`，断言 `epc==0x1004` 且 `a0==current->pid`；
-4. 再令 `a0=0` 调用，断言返回 `-E_INVAL`；
-5. 恢复 `current->tf`，输出 `[Test Syscall] PASS`。
-
-结果：
-
-```text
-[Test Syscall] PASS
-```
-
-![普通 make qemu 运行结果](./images/make_qemu.png)
-
-该测试同时验证了 `epc += 4`、`getpid` 返回值和非法系统调用号的安全失败。
-
-### 5.2 COW 测试
-
-```bash
-make build-cowtest
-qemu-system-riscv64 -machine virt -nographic -bios default \
-  -device loader,file=bin/ucore.img,addr=0x80200000
-```
-
-关键输出：
-
-```text
-check_cow() succeeded!
-COWTEST T1 data isolation OK
-COWTEST T2 parent-write isolation OK
-COWTEST T3 three-way isolation OK
-COWTEST T4 stack isolation OK
-COWTEST T5 multi-page isolation OK
-COWTEST T6 read-only protection OK
-COWTEST T7 fork/exit cycles OK
-COWTEST PASS
-init check memory pass.
-```
-
-![COW 测试结果](./images/check_cow.png)
-
 ### 5.4 测试结论
 
 - 模块一：系统调用入口、参数传递、分发、返回值、非法号处理均通过直接测试；
 - COW：用户态双向隔离、三方共享、栈页、多页、只读保护、64 轮 fork/exit 全部通过；
 - 内核自检：fork 后同页、写后分离、最后持有者原地提升，均通过；
 - 标准 lab5 用例集在提交记录中为 **130/130**；COW 自检只在 `COW_KERNEL_TEST` 下运行，不影响标准评分路径。
-
-![make grade 评分结果](./images/make_grade.png)
 
 ---
 
