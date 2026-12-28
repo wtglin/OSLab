@@ -100,6 +100,7 @@ alloc_proc(void)
         skew_heap_init(&proc->lab6_run_pool);
         proc->lab6_stride = 0;
         proc->lab6_priority = 1;
+        proc->sjf_burst_ticks = 0;
     }
     return proc;
 }

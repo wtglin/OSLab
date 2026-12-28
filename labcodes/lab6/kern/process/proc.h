@@ -46,7 +46,7 @@ struct proc_struct
     int pid;                                // Process ID
     int runs;                               // the running times of Proces
     uintptr_t kstack;                       // Process kernel stack
-    volatile bool need_resched;             // bool value: need to be rescheduled to release CPU?
+    volatile bool need_resched;             // bool value: need to be rescheduled to release CPU?(是否需要被调度)
     struct proc_struct *parent;             // the parent process
     struct mm_struct *mm;                   // Process's memory management field
     struct context context;                 // Switch here to run process
@@ -59,12 +59,13 @@ struct proc_struct
     int exit_code;                          // exit code (be sent to parent proc)
     uint32_t wait_state;                    // waiting state
     struct proc_struct *cptr, *yptr, *optr; // relations between processes
-    struct run_queue *rq;                   // running queue contains Process
-    list_entry_t run_link;                  // the entry linked in run queue
-    int time_slice;                         // time slice for occupying the CPU
-    skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool
-    uint32_t lab6_stride;                   // For lab6 only: the current stride of the process
-    uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
+    struct run_queue *rq;                   // running queue contains Process(run queue的指针)
+    list_entry_t run_link;                  // the entry linked in run queue(在运行队列中的链表项)
+    int time_slice;                         // time slice for occupying the CPU(这个进程剩下的时间片)
+    skew_heap_entry_t lab6_run_pool;        // For lab6 only: the entry in the run pool(Stride调度算法中的优先队列)
+    uint32_t lab6_stride;                   // For lab6 only: the current stride of the process(Stride调度算法中的步长)
+    uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)(Stride调度算法中的优先级)
+    uint32_t sjf_burst_ticks;                // Estimated next CPU burst in ticks (0 uses the default)
 };
 
 #define PF_EXITING 0x00000001 // getting shutdown

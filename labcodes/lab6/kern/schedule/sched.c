@@ -6,6 +6,8 @@
 #include <assert.h>
 #include <default_sched.h>
 #define LAB6_USE_RR
+// #define LAB6_SCHED_FIFO
+// #define LAB6_SCHED_STRIDE
 
 // the list of timer
 static list_entry_t timer_list;
@@ -53,7 +55,11 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
-#ifdef LAB6_USE_RR
+#if defined(LAB6_SCHED_SJF)
+    sched_class = &sjf_sched_class;
+#elif defined(LAB6_SCHED_FIFO)
+    sched_class = &fifo_sched_class;
+#elif defined(LAB6_USE_RR)
     sched_class = &default_sched_class;
 #else
     sched_class = &stride_sched_class;
